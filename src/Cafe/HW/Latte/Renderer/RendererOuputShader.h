@@ -50,8 +50,14 @@ public:
 	static RendererOutputShader* s_hermit_shader;
 	static RendererOutputShader* s_hermit_shader_ud;
 
+	// variants for the DRM lease pad output, null unless the pad output is rotated
+	static RendererOutputShader* s_copy_shader_rot;
+	static RendererOutputShader* s_bicubic_shader_rot;
+	static RendererOutputShader* s_hermit_shader_rot;
+	static RendererOutputShader* GetPadRotated(RendererOutputShader* shader);
+
 	static std::string GetOpenGlVertexSource(bool render_upside_down);
-	static std::string GetVulkanVertexSource(bool render_upside_down);
+	static std::string GetVulkanVertexSource(bool render_upside_down, int rotation = 0);
 	static std::string GetMetalVertexSource(bool render_upside_down);
 
 	static std::string PrependFragmentPreamble(const std::string& shaderSrc);

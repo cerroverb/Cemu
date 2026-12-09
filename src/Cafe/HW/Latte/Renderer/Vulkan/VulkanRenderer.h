@@ -218,6 +218,7 @@ public:
 	#ifdef HAS_WAYLAND
 	static VkSurfaceKHR CreateWaylandSurface(VkInstance instance, wl_display* display, wl_surface* surface);
 	#endif
+	static VkSurfaceKHR CreateDrmDisplaySurface(VkInstance instance, const WindowSystem::WindowHandleInfo& info);
 #endif
 
 	static VkSurfaceKHR CreateFramebufferSurface(VkInstance instance, struct WindowSystem::WindowHandleInfo& windowInfo);

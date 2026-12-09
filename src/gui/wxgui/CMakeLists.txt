@@ -196,3 +196,38 @@ endif()
 if(ALLOW_PORTABLE)
 	target_compile_definitions(CemuWxGui PRIVATE CEMU_ALLOW_PORTABLE)
 endif ()
+
+# The GamePad view on a panel the compositor leases (drm-lease-v1, VK_KHR_display, evdev touch): drm_lease/, on dslease
+# (drm_lease/dslease, MIT). Linux only, needs wayland-client and libdrm.
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND ENABLE_VULKAN)
+    find_package(PkgConfig)
+    if (PkgConfig_FOUND)
+        pkg_check_modules(WAYLAND_CLIENT IMPORTED_TARGET wayland-client)
+        pkg_check_modules(LIBDRM IMPORTED_TARGET libdrm)
+    endif()
+
+    if (WAYLAND_CLIENT_FOUND AND LIBDRM_FOUND)
+        # C only, so it stays out of the C++ precompiled headers
+        set(DSLEASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/drm_lease/dslease")
+        add_library(dslease STATIC
+            "${DSLEASE_DIR}/src/dsl_kms.c"
+            "${DSLEASE_DIR}/src/dsl_lease.c"
+            "${DSLEASE_DIR}/src/dsl_rotate.c"
+            "${DSLEASE_DIR}/src/dsl_touch.c"
+            "${DSLEASE_DIR}/src/dsl_touch_thread.c"
+            "${DSLEASE_DIR}/protocol/drm-lease-v1-protocol.c"
+        )
+        target_include_directories(dslease PUBLIC "${DSLEASE_DIR}/include" PRIVATE "${DSLEASE_DIR}/protocol")
+        target_link_libraries(dslease PUBLIC PkgConfig::WAYLAND_CLIENT PkgConfig::LIBDRM Threads::Threads)
+
+        target_sources(CemuWxGui PRIVATE
+            drm_lease/drm_lease_window.cpp
+            drm_lease/drm_lease_window.h
+        )
+        target_link_libraries(CemuWxGui PRIVATE dslease)
+        target_compile_definitions(CemuWxGui PRIVATE -DENABLE_DRM_LEASE)
+        message(STATUS "DRM lease secondary screen support enabled")
+    else()
+        message(STATUS "DRM lease secondary screen support disabled (missing wayland-client or libdrm)")
+    endif()
+endif()

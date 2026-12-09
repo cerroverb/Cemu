@@ -12,9 +12,14 @@ namespace WindowSystem
 			Wayland,
 			Cocoa,
 			Windows,
+			Drm,
 		} backend;
 		void* display = nullptr;
 		void* surface = nullptr;
+
+		// For Backend::Drm: the DRM lease fd and the leased connector to drive.
+		int drm_lease_fd = -1;
+		uint32 drm_connector_id = 0;
 	};
 
 	enum struct PlatformKeyCodes : uint32
@@ -37,6 +42,7 @@ namespace WindowSystem
 		std::atomic_int32_t pad_width, pad_height;			 // client size of pad window
 		std::atomic_int32_t phys_pad_width, phys_pad_height; // client size of pad window in physical pixels
 		std::atomic<double> pad_dpi_scale;
+		std::atomic_int32_t pad_rotation = 0; // DRM lease pad output rotation in degrees (0/90/180/270)
 
 		std::atomic_bool pad_maximized = false;
 		std::atomic_int32_t restored_pad_x = -1, restored_pad_y = -1;
