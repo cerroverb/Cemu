@@ -21,6 +21,9 @@
 #include "wxHelper.h"
 #include "helpers/wxHelpers.h"
 #include "PadViewFrame.h"
+#ifdef ENABLE_DRM_LEASE
+#include "wxgui/drm_lease/drm_lease_window.h"
+#endif
 
 #if BOOST_OS_LINUX || BOOST_OS_MACOS || BOOST_OS_BSD
 #include "resource/embedded/resources.h"
@@ -1641,7 +1644,11 @@ void MainWindow::CreateCanvas()
 	GetSizer()->Layout();
 	m_render_canvas->SetFocus();
 
-	if (m_padView)
+	if (m_padView
+#ifdef ENABLE_DRM_LEASE
+		&& !Frontend::DrmLeaseActive()
+#endif
+		)
 		m_padView->InitializeRenderCanvas();
 }
 

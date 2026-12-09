@@ -7,6 +7,9 @@
 
 #include <wx/msgdlg.h>
 #include <helpers/wxHelpers.h>
+#ifdef ENABLE_DRM_LEASE
+#include "wxgui/drm_lease/drm_lease_window.h"
+#endif
 
 VulkanCanvas::VulkanCanvas(wxWindow* parent, const wxSize& size, bool is_main_window)
 	: IRenderCanvas(is_main_window), wxWindow(parent, wxID_ANY, wxDefaultPosition, size, wxNO_FULL_REPAINT_ON_RESIZE | wxWANTS_CHARS)
@@ -32,10 +35,23 @@ VulkanCanvas::VulkanCanvas(wxWindow* parent, const wxSize& size, bool is_main_wi
 	try
 	{
 		if (is_main_window)
+		{
+			#ifdef ENABLE_DRM_LEASE
+			Frontend::AcquireDrmLeaseFromEnv();
+			#endif
 			g_renderer = std::make_unique<VulkanRenderer>();
+		}
 
 		auto vulkan_renderer = VulkanRenderer::GetInstance();
 		vulkan_renderer->InitializeSurface({size.x, size.y}, is_main_window);
+		#ifdef ENABLE_DRM_LEASE
+		if (is_main_window && Frontend::DrmLeaseActive())
+		{
+			auto& window_info = WindowSystem::GetWindowInfo();
+			vulkan_renderer->InitializeSurface({window_info.phys_pad_width, window_info.phys_pad_height}, false);
+			window_info.pad_open = true;
+		}
+		#endif
 	}
 	catch(const std::exception& ex)
 	{

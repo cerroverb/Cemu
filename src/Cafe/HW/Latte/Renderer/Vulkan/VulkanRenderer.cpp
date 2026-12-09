@@ -31,6 +31,10 @@
 
 #include "Cafe/TitleList/GameInfo.h"
 
+#if BOOST_OS_LINUX || BOOST_OS_BSD
+#include "dslease_vulkan.h" // the GamePad view on a leased panel (CreateDrmDisplaySurface)
+#endif
+
 #include "Cafe/HW/Latte/Core/LatteTiming.h" // vsync control
 
 #include <cstdint>
@@ -1546,6 +1550,15 @@ std::vector<const char*> VulkanRenderer::CheckInstanceExtensionSupport(FeatureCo
 	#endif
 	if (cemuLog_isLoggingEnabled(LogType::VulkanValidation))
 		requiredInstanceExtensions.emplace_back(VK_EXT_DEBUG_REPORT_EXTENSION_NAME);
+	#if BOOST_OS_LINUX || BOOST_OS_BSD
+	// Direct-to-display presentation on a leased DRM connector.
+	if (WindowSystem::GetWindowInfo().canvas_pad.backend == WindowSystem::WindowHandleInfo::Backend::Drm)
+	{
+		requiredInstanceExtensions.emplace_back(VK_KHR_DISPLAY_EXTENSION_NAME);
+		requiredInstanceExtensions.emplace_back(VK_EXT_DIRECT_MODE_DISPLAY_EXTENSION_NAME);
+		requiredInstanceExtensions.emplace_back(VK_EXT_ACQUIRE_DRM_DISPLAY_EXTENSION_NAME);
+	}
+	#endif
 
 	// make sure all required extensions are supported
 	for (const auto& extension : availableInstanceExtensions)
@@ -1678,6 +1691,21 @@ VkSurfaceKHR VulkanRenderer::CreateWaylandSurface(VkInstance instance, wl_displa
     return result;
 }
 #endif // HAS_WAYLAND
+
+// A VK_KHR_display surface on the leased DRM connector (the GamePad view on a leased panel): dslease's
+// dsl_vulkan_create_surface (src/gui/wxgui/drm_lease/dslease, MIT, ported from Monado and vkcube).
+VkSurfaceKHR VulkanRenderer::CreateDrmDisplaySurface(VkInstance instance, const WindowSystem::WindowHandleInfo& info)
+{
+	VkDisplayKHR display{};
+	VkDisplayModeParametersKHR mode{};
+	VkSurfaceKHR surface{};
+	if (dsl_vulkan_create_surface(instance, GetInstance()->GetPhysicalDevice(), vkGetInstanceProcAddr, info.drm_lease_fd,
+								  info.drm_connector_id, &display, &mode, &surface) != VK_SUCCESS)
+		return VK_NULL_HANDLE;
+	cemuLog_log(LogType::Force, "Created DRM display surface: connector {} mode {}x{}", info.drm_connector_id,
+				mode.visibleRegion.width, mode.visibleRegion.height);
+	return surface;
+}
 #endif // BOOST_OS_LINUX
 
 VkSurfaceKHR VulkanRenderer::CreateFramebufferSurface(VkInstance instance, WindowSystem::WindowHandleInfo& windowInfo)
@@ -1685,6 +1713,13 @@ VkSurfaceKHR VulkanRenderer::CreateFramebufferSurface(VkInstance instance, Windo
 #if BOOST_OS_WINDOWS
 	return CreateWinSurface(instance, static_cast<HWND>(windowInfo.surface));
 #elif BOOST_OS_LINUX || BOOST_OS_BSD
+	if(windowInfo.backend == WindowSystem::WindowHandleInfo::Backend::Drm)
+	{
+		VkSurfaceKHR surface = CreateDrmDisplaySurface(instance, windowInfo);
+		if (surface == VK_NULL_HANDLE)
+			throw std::runtime_error("Cannot create a DRM display Vulkan surface");
+		return surface;
+	}
 	if(windowInfo.backend == WindowSystem::WindowHandleInfo::Backend::X11)
 		return CreateXlibSurface(instance, static_cast<Display*>(windowInfo.display), reinterpret_cast<Window>(windowInfo.surface));
 	#ifdef HAS_WAYLAND
@@ -3042,6 +3077,8 @@ bool VulkanRenderer::UpdateSwapchainProperties(bool mainWindow)
 		WindowSystem::GetWindowPhysSize(width, height);
 	else
 		WindowSystem::GetPadWindowPhysSize(width, height);
+	if (!mainWindow && (WindowSystem::GetWindowInfo().pad_rotation % 180) != 0)
+		std::swap(width, height);
 	auto extent = chainInfo.getExtent();
 	if (width != extent.width || height != extent.height)
 		stateChanged = true;
@@ -3282,6 +3319,32 @@ void VulkanRenderer::DrawBackbufferQuad(LatteTextureView* texView, RendererOutpu
 	viewport.height = imageHeight;
 	viewport.minDepth = 0.0f;
 	viewport.maxDepth = 1.0f;
+	if (padView)
+	{
+		// the image area is laid out upright, map it onto the rotated DRM lease panel
+		int logicalWidth, logicalHeight;
+		WindowSystem::GetPadWindowPhysSize(logicalWidth, logicalHeight);
+		const VkViewport upright = viewport;
+		switch (WindowSystem::GetWindowInfo().pad_rotation)
+		{
+		case 90:
+			viewport.x = upright.y;
+			viewport.y = logicalWidth - upright.x - upright.width;
+			viewport.width = upright.height;
+			viewport.height = upright.width;
+			break;
+		case 180:
+			viewport.x = logicalWidth - upright.x - upright.width;
+			viewport.y = logicalHeight - upright.y - upright.height;
+			break;
+		case 270:
+			viewport.x = logicalHeight - upright.y - upright.height;
+			viewport.y = upright.x;
+			viewport.width = upright.height;
+			viewport.height = upright.width;
+			break;
+		}
+	}
 	vkCmdSetViewport(m_state.currentCommandBuffer, 0, 1, &viewport);
 
 	VkRect2D scissor{};

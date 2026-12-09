@@ -2,6 +2,7 @@
 #include "Cafe/HW/Latte/Renderer/Renderer.h"
 #include "Cafe/HW/Latte/Core/Latte.h"
 #include "config/ActiveSettings.h"
+#include "WindowSystem.h"
 
 const std::string RendererOutputShader::s_copy_shader_source =
 R"(
@@ -299,6 +300,20 @@ RendererOutputShader* RendererOutputShader::s_bicubic_shader_ud;
 
 RendererOutputShader* RendererOutputShader::s_hermit_shader;
 RendererOutputShader* RendererOutputShader::s_hermit_shader_ud;
+RendererOutputShader* RendererOutputShader::s_copy_shader_rot;
+RendererOutputShader* RendererOutputShader::s_bicubic_shader_rot;
+RendererOutputShader* RendererOutputShader::s_hermit_shader_rot;
+
+RendererOutputShader* RendererOutputShader::GetPadRotated(RendererOutputShader* shader)
+{
+	if (shader == s_copy_shader || shader == s_copy_shader_ud)
+		return s_copy_shader_rot ? s_copy_shader_rot : shader;
+	if (shader == s_bicubic_shader || shader == s_bicubic_shader_ud)
+		return s_bicubic_shader_rot ? s_bicubic_shader_rot : shader;
+	if (shader == s_hermit_shader || shader == s_hermit_shader_ud)
+		return s_hermit_shader_rot ? s_hermit_shader_rot : shader;
+	return shader;
+}
 
 std::string RendererOutputShader::GetOpenGlVertexSource(bool render_upside_down)
 {
@@ -350,7 +365,7 @@ void main(){
 		return vertex_source.str();
 }
 
-std::string RendererOutputShader::GetVulkanVertexSource(bool render_upside_down)
+std::string RendererOutputShader::GetVulkanVertexSource(bool render_upside_down, int rotation)
 {
 	// vertex shader
 	std::ostringstream vertex_source;
@@ -391,6 +406,13 @@ void main(){
 	else if( vID == 5 ) { vPos = vec2(1.0,1.0); vUV = vec2(1.0,1.0); }
 	)";
 		}
+
+		if (rotation == 90)
+			vertex_source << "\tvec2 p = vPos * 0.5 + 0.5;\n\tvUV = vec2(1.0 - p.y, p.x);\n";
+		else if (rotation == 180)
+			vertex_source << "\tvec2 p = vPos * 0.5 + 0.5;\n\tvUV = vec2(1.0 - p.x, 1.0 - p.y);\n";
+		else if (rotation == 270)
+			vertex_source << "\tvec2 p = vPos * 0.5 + 0.5;\n\tvUV = vec2(p.y, 1.0 - p.x);\n";
 
 		vertex_source <<
 			R"(	passUV = vUV;
@@ -546,6 +568,14 @@ void RendererOutputShader::InitializeStatic()
 
     	s_hermit_shader = new RendererOutputShader(vertex_source, s_hermite_shader_source);
     	s_hermit_shader_ud = new RendererOutputShader(vertex_source_ud, s_hermite_shader_source);
+
+		if (const int padRotation = WindowSystem::GetWindowInfo().pad_rotation)
+		{
+			const std::string vertex_source_rot = GetVulkanVertexSource(false, padRotation);
+			s_copy_shader_rot = new RendererOutputShader(vertex_source_rot, s_copy_shader_source);
+			s_bicubic_shader_rot = new RendererOutputShader(vertex_source_rot, s_bicubic_shader_source);
+			s_hermit_shader_rot = new RendererOutputShader(vertex_source_rot, s_hermite_shader_source);
+		}
 		break;
     }
 #endif
@@ -562,4 +592,8 @@ void RendererOutputShader::ShutdownStatic()
 
 	delete s_hermit_shader;
 	delete s_hermit_shader_ud;
+
+	delete s_copy_shader_rot;
+	delete s_bicubic_shader_rot;
+	delete s_hermit_shader_rot;
 }
